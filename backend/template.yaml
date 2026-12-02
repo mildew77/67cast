@@ -1,0 +1,331 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Cast backend with Python Lambda functions, DynamoDB, and S3 access.
+
+Resources:
+  CastApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      Name: cast-api
+      StageName: Prod
+      Cors:
+        AllowMethods: "'GET,POST,OPTIONS'"
+        AllowHeaders: "'Content-Type,Authorization,X-Requested-With'"
+        AllowOrigin: "'http://localhost:5173,http://localhost:5098,https://localhost:7194'"
+        AllowCredentials: true
+
+  CastUsersTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: emailAddress
+          AttributeType: S
+      KeySchema:
+        - AttributeName: emailAddress
+          KeyType: HASH
+
+  CastVideosTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: cast_videos
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: videoId
+          AttributeType: S
+      KeySchema:
+        - AttributeName: videoId
+          KeyType: HASH
+
+  CastUserHandlesTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: user_handle
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: userHandle
+          AttributeType: S
+      KeySchema:
+        - AttributeName: userHandle
+          KeyType: HASH
+
+  CastVideoBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: 67cast
+      CorsConfiguration:
+        CorsRules:
+          - AllowedHeaders:
+              - "*"
+            AllowedMethods:
+              - PUT
+              - GET
+              - HEAD
+            AllowedOrigins:
+              - http://localhost:5173
+              - http://localhost:5098
+              - https://localhost:7194
+              - https://67cast.com
+              - https://www.67cast.com
+            ExposedHeaders:
+              - ETag
+            MaxAge: 3000
+
+  CastThumbnailBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: 67cast-thumbnail
+      CorsConfiguration:
+        CorsRules:
+          - AllowedHeaders:
+              - "*"
+            AllowedMethods:
+              - PUT
+              - GET
+              - HEAD
+            AllowedOrigins:
+              - http://localhost:5173
+              - http://localhost:5098
+              - https://localhost:7194
+              - https://67cast.com
+              - https://www.67cast.com
+            ExposedHeaders:
+              - ETag
+            MaxAge: 3000
+
+  ContentFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: 67cast content service for frontend page payloads.
+      Runtime: python3.12
+      Handler: content_handler.lambda_handler
+      CodeUri: lambdas/
+      Events:
+        GetHome:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CastApi
+            Path: /content/home
+            Method: get
+        GetRegistration:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CastApi
+            Path: /content/registration
+            Method: get
+        GetLogin:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CastApi
+            Path: /content/login
+            Method: get
+
+  AuthFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: 67cast authentication, registration, and verification service.
+      Runtime: python3.12
+      Handler: auth_handler.lambda_handler
+      CodeUri: lambdas/
+      Environment:
+        Variables:
+          CAST_USERS_TABLE: !Ref CastUsersTable
+          VERIFICATION_CHANNEL: EMAIL
+          SES_SOURCE_EMAIL: noreply@67cast.com
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref CastUsersTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - ses:SendEmail
+                - ses:SendRawEmail
+              Resource: "*"
+            - Effect: Allow
+              Action:
+                - sns:Publish
+              Resource: "*"
+      Events:
+        RegisterUser:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CastApi
+            Path: /auth/register
+            Method: post
+        VerifyUser:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CastApi
+            Path: /auth/verify
+            Method: post
+        LoginUser:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CastApi
+            Path: /auth/login
+            Method: post
+
+  PasswordResetRequestFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: 67cast password reset request and email delivery service.
+      Runtime: python3.12
+      Handler: password_reset_request.lambda_handler
+      CodeUri: lambdas/
+      Environment:
+        Variables:
+          CAST_USERS_TABLE: !Ref CastUsersTable
+          SES_SOURCE_EMAIL: noreply@67cast.com
+          PASSWORD_RESET_BASE_URL: https://67cast.com/reset-password
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref CastUsersTable
+        - Statement:
+            - Effect: Allow
+              Action:
+                - ses:SendEmail
+                - ses:SendRawEmail
+              Resource: "*"
+      Events:
+        RequestPasswordReset:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CastApi
+            Path: /auth/password-reset/request
+            Method: post
+
+  PasswordResetCompleteFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: 67cast password reset completion service.
+      Runtime: python3.12
+      Handler: password_reset_complete.lambda_handler
+      CodeUri: lambdas/
+      Environment:
+        Variables:
+          CAST_USERS_TABLE: !Ref CastUsersTable
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref CastUsersTable
+      Events:
+        CompletePasswordReset:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CastApi
+            Path: /auth/password-reset/complete
+            Method: post
+
+  DashboardFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      Description: 67cast dashboard, video management, and thumbnail service.
+      Runtime: python3.12
+      Handler: dashboard_handler.lambda_handler
+      CodeUri: lambdas/
+      Environment:
+        Variables:
+          CAST_USERS_TABLE: !Ref CastUsersTable
+          CAST_USER_HANDLES_TABLE: !Ref CastUserHandlesTable
+          CAST_VIDEOS_TABLE: !Ref CastVideosTable
+          CAST_VIDEO_BUCKET: !Ref CastVideoBucket
+          CAST_THUMBNAIL_BUCKET: !Ref CastThumbnailBucket
+          CAST_VIDEO_KEY: videos/marshall-hawkins-intro.mp4
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref CastUsersTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref CastUserHandlesTable
+        - DynamoDBCrudPolicy:
+            TableName: !Ref CastVideosTable
+        - S3CrudPolicy:
+            BucketName: !Ref CastVideoBucket
+        - S3CrudPolicy:
+            BucketName: !Ref CastThumbnailBucket
+      Events:
+        GetDashboard:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CastApi
+            Path: /dashboard/{emailAddress}
+            Method: get
+        PrepareProfileImageUpload:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CastApi
+            Path: /dashboard/{emailAddress}/profile-image/presign
+            Method: post
+        CompleteProfileImageUpload:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CastApi
+            Path: /dashboard/{emailAddress}/profile-image
+            Method: put
+        GetPublicCreatorPage:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CastApi
+            Path: /public/{pageHandle}
+            Method: get
+        GetPublicCreatorVideoPage:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CastApi
+            Path: /public/{pageHandle}/videos/{videoId}
+            Method: get
+        UpdateDashboard:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CastApi
+            Path: /dashboard/{emailAddress}
+            Method: put
+        UploadDashboardVideo:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CastApi
+            Path: /dashboard/{emailAddress}/videos
+            Method: post
+        PrepareDashboardVideoUpload:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CastApi
+            Path: /dashboard/{emailAddress}/videos/presign
+            Method: post
+        UpdateDashboardVideo:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CastApi
+            Path: /dashboard/{emailAddress}/videos/{videoId}
+            Method: put
+        UpdateDashboardVideoDetails:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CastApi
+            Path: /dashboard/{emailAddress}/videos/{videoId}/details
+            Method: put
+        DeleteDashboardVideo:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CastApi
+            Path: /dashboard/{emailAddress}/videos/{videoId}
+            Method: delete
+        PrepareDashboardThumbnailUpload:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CastApi
+            Path: /dashboard/{emailAddress}/videos/{videoId}/thumbnail/presign
+            Method: post
+        CompleteDashboardThumbnailUpload:
+          Type: Api
+          Properties:
+            RestApiId: !Ref CastApi
+            Path: /dashboard/{emailAddress}/videos/{videoId}/thumbnail
+            Method: put
+
+Outputs:
+  CastApiName:
+    Description: Named API Gateway for the cast backend.
+    Value: cast-api
+
+  CastApiUrl:
+    Description: Base invoke URL for the cast API Gateway stage.
+    Value: !Sub "https://${CastApi}.execute-api.${AWS::Region}.amazonaws.com/Prod"
