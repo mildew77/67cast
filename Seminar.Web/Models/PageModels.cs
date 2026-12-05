@@ -10,6 +10,21 @@ public sealed class HomePageViewModel
     public IReadOnlyList<string> Highlights { get; init; } = Array.Empty<string>();
 }
 
+public sealed class LatestPublicVideosViewModel
+{
+    public IReadOnlyList<PublicVideoSummaryViewModel> Videos { get; init; } = Array.Empty<PublicVideoSummaryViewModel>();
+}
+
+public sealed class PublicVideoSummaryViewModel
+{
+    public string VideoId { get; init; } = string.Empty;
+    public string VideoName { get; init; } = string.Empty;
+    public string CreatorName { get; init; } = string.Empty;
+    public string PageHandle { get; init; } = string.Empty;
+    public string DatePublished { get; init; } = string.Empty;
+    public string ThumbnailUrl { get; init; } = string.Empty;
+}
+
 public sealed class RegistrationPageViewModel
 {
     public string Title { get; init; } = string.Empty;

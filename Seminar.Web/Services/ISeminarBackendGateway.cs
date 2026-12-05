@@ -4,6 +4,7 @@ namespace Seminar.Web.Services;
 
 public interface ISeminarBackendGateway
 {
+    Task<LatestPublicVideosViewModel> GetLatestPublicVideosAsync(CancellationToken cancellationToken);
     Task<HomePageViewModel> GetHomePageAsync(CancellationToken cancellationToken);
     Task<RegistrationPageViewModel> GetRegistrationPageAsync(CancellationToken cancellationToken);
     Task<LoginPageViewModel> GetLoginPageAsync(CancellationToken cancellationToken);

@@ -235,3 +235,8 @@ export async function completeThumbnailUpload(videoId, input) {
 
   return parseResponse(response);
 }
+
+export async function getLatestPublicVideos(signal) {
+  const response = await fetch('/api/public/videos/latest', { signal, cache: 'no-store' });
+  return parseResponse(response);
+}

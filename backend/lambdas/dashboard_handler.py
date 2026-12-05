@@ -107,6 +107,76 @@ def _serialize_video(video_record: dict) -> dict:
     }
 
 
+def _publication_key(video: dict) -> tuple:
+    for value in (video.get("datePublished"), video.get("dateUploaded")):
+        if not value:
+            continue
+        try:
+            date = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if date.tzinfo is None:
+                date = date.replace(tzinfo=timezone.utc)
+            return date.timestamp(), video.get("videoId", "")
+        except (ValueError, TypeError, AttributeError, OverflowError):
+            continue
+    return float("-inf"), video.get("videoId", "")
+
+
+def _latest_public_videos() -> dict:
+    # DynamoDB filters apply per scan page, so follow every continuation key
+    # before choosing the newest records. Retain only the best twelve candidates.
+    candidates = []
+    creators = {}
+    scan = {
+        "FilterExpression": "#published = :published",
+        "ExpressionAttributeNames": {"#published": "isPublished"},
+        "ExpressionAttributeValues": {":published": True},
+        "ProjectionExpression": "videoId, videoName, emailAddress, datePublished, dateUploaded, #published, thumbnailBucketName, thumbnailObjectKey",
+        "ConsistentRead": True,
+    }
+    while True:
+        result = _videos_table.scan(**scan)
+        for video in result.get("Items", []):
+            if video.get("isPublished") is not True or not video.get("videoId"):
+                continue
+            if len(candidates) == 12 and _publication_key(video) <= _publication_key(candidates[-1]):
+                continue
+            email = (video.get("emailAddress") or "").lower()
+            if not email:
+                continue
+            if email not in creators:
+                user = _table.get_item(Key={"emailAddress": email}, ConsistentRead=True).get("Item") or {}
+                handle = _normalize_page_handle(user.get("pageHandle", ""))
+                owner = (_handles_table.get_item(Key={"userHandle": handle}, ConsistentRead=True).get("Item") or {}) if _is_valid_page_handle(handle) else {}
+                creators[email] = (user.get("name") or "67cast Creator", handle) if (owner.get("emailAddress") or "").lower() == email else None
+            if not creators[email]:
+                continue
+            candidates.append(video)
+            candidates.sort(key=_publication_key, reverse=True)
+            candidates = candidates[:12]
+        if not result.get("LastEvaluatedKey"):
+            break
+        scan["ExclusiveStartKey"] = result["LastEvaluatedKey"]
+
+    videos = []
+    for video in candidates:
+        creator_name, handle = creators[video["emailAddress"].lower()]
+        thumbnail_url = ""
+        if video.get("thumbnailBucketName") and video.get("thumbnailObjectKey"):
+            thumbnail_url = _s3.generate_presigned_url("get_object", Params={
+                "Bucket": video["thumbnailBucketName"], "Key": video["thumbnailObjectKey"]
+            }, ExpiresIn=3600)
+        # Deliberately omit email, storage keys, drafts, captions and other private metadata.
+        videos.append({
+            "videoId": video["videoId"], "videoName": video.get("videoName", ""),
+            "creatorName": creator_name, "pageHandle": handle,
+            "datePublished": video.get("datePublished") or video.get("dateUploaded", ""),
+            "thumbnailUrl": thumbnail_url,
+        })
+    response = _response(200, {"videos": videos})
+    response["headers"]["Cache-Control"] = "no-store"
+    return response
+
+
 def _validate_accessibility(fields: dict) -> str:
     for field in ("captionsVtt", "transcript"):
         # Bound UTF-8 bytes as well as characters to stay below DynamoDB's item limit.
@@ -158,6 +228,9 @@ def _is_profile_image_request(event: dict) -> bool:
 
 def lambda_handler(event, context):
     method = (event.get("requestContext") or {}).get("http", {}).get("method") or event.get("httpMethod", "GET")
+    # Reserved handle: handles must start with an alphanumeric character.
+    if method.upper() == "GET" and (event.get("rawPath") or event.get("path") or "").rstrip("/") == "/public/_latest":
+        return _latest_public_videos()
     if method.upper() == "GET" and _is_public_handle_request(event):
         page_handle = _normalize_page_handle(unquote((event.get("pathParameters") or {}).get("pageHandle", "")))
         if not page_handle:

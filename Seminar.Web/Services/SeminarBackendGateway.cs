@@ -21,6 +21,14 @@ public sealed class SeminarBackendGateway : ISeminarBackendGateway
         }
     }
 
+    public async Task<LatestPublicVideosViewModel> GetLatestPublicVideosAsync(CancellationToken cancellationToken)
+    {
+        if (!HasRemoteBackend()) return new LatestPublicVideosViewModel();
+        // _latest cannot be a creator handle. Reuse the existing public API Gateway route.
+        return await _httpClient.GetFromJsonAsync<LatestPublicVideosViewModel>("public/_latest", cancellationToken)
+            ?? new LatestPublicVideosViewModel();
+    }
+
     public async Task<HomePageViewModel> GetHomePageAsync(CancellationToken cancellationToken)
         => await TryGetAsync<HomePageViewModel>("content/home", BuildMockHomePage(), cancellationToken);
 

@@ -48,3 +48,12 @@ The local pre-commit hook scans staged changes and the pre-push hook scans Git h
 Both fail closed if Gitleaks is unavailable. GitHub Actions also scans history on pushes
 and pull requests. Git ignores are safeguards; always inspect staged files before committing.
 See [SECURITY.md](SECURITY.md).
+
+## Latest public videos
+
+The home page displays up to 12 published videos, newest publication first, with thumbnails
+and links to their video and creator pages. `GET /api/public/videos/latest` returns only public
+summary fields and is not cached. The gateway uses the existing Lambda route `/public/_latest`,
+a reserved handle that cannot be registered by creators. Drafts, missing creators and stale
+handle mappings are excluded. DynamoDB scan pagination is followed before selecting results;
+for a much larger catalog, replace the scan with an indexed publication feed.

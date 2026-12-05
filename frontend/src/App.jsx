@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
+import LatestPublicVideos from './LatestPublicVideos';
 import VideoAccessibilityEditor from './VideoAccessibilityEditor';
 import { AccessibleForm, ErrorMessage, MediaPlayer, Modal, StatusMessage } from './Accessibility';
 import { completeDashboardVideoUpload, completePasswordReset, completeProfileImageUpload, completeThumbnailUpload, deleteVideo, getAuthState, getDashboard, getLoginPage, getPublicCreatorPage, getPublicVideoPage, getRegistrationPage, loginUser, logoutUser, prepareDashboardVideoUpload, prepareProfileImageUpload, prepareThumbnailUpload, registerUser, requestPasswordReset, updateDashboardProfile, updateVideoMetadata, updateVideoPublishStatus, verifyUser } from './api';
@@ -220,6 +221,8 @@ function HomePage() {
           </div>
         </aside>
       </section>
+
+      <LatestPublicVideos />
 
       <section className="info-grid">
         <article className="info-card">

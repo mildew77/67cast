@@ -219,6 +219,7 @@ Resources:
     Type: AWS::Serverless::Function
     Properties:
       Description: 67cast dashboard, video management, and thumbnail service.
+      Timeout: 15
       Runtime: python3.12
       Handler: dashboard_handler.lambda_handler
       CodeUri: lambdas/
@@ -260,6 +261,7 @@ Resources:
             RestApiId: !Ref CastApi
             Path: /dashboard/{emailAddress}/profile-image
             Method: put
+        # /public/_latest is reserved for the home-page feed; it cannot be a creator handle.
         GetPublicCreatorPage:
           Type: Api
           Properties:

@@ -16,6 +16,11 @@ public sealed class SeminarApiController : ControllerBase
         _backendGateway = backendGateway;
     }
 
+    [HttpGet("public/videos/latest")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    public async Task<ActionResult<LatestPublicVideosViewModel>> GetLatestPublicVideos(CancellationToken cancellationToken)
+        => Ok(await _backendGateway.GetLatestPublicVideosAsync(cancellationToken));
+
     [HttpGet("content/registration")]
     public async Task<ActionResult<RegistrationPageViewModel>> GetRegistrationPage(CancellationToken cancellationToken)
     {

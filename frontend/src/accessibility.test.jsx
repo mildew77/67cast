@@ -9,7 +9,7 @@ import { Modal } from './Accessibility';
 import * as api from './api';
 
 vi.mock('./api', () => ({
-  getAuthState: vi.fn(), getLoginPage: vi.fn(), getRegistrationPage: vi.fn(),
+  getLatestPublicVideos: vi.fn(), getAuthState: vi.fn(), getLoginPage: vi.fn(), getRegistrationPage: vi.fn(),
   getDashboard: vi.fn(), getPublicCreatorPage: vi.fn(), getPublicVideoPage: vi.fn(),
   loginUser: vi.fn(), registerUser: vi.fn(), requestPasswordReset: vi.fn(),
   updateVideoMetadata: vi.fn(), logoutUser: vi.fn()
@@ -25,6 +25,7 @@ async function assertAxe() {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  api.getLatestPublicVideos.mockResolvedValue({ videos: [] });
   api.getAuthState.mockResolvedValue({ isAuthenticated: false });
   api.getLoginPage.mockResolvedValue({ title: 'Member login', description: 'Sign in.' });
   api.getRegistrationPage.mockResolvedValue({ title: 'Video creator signup', description: 'Create an account.' });
@@ -44,6 +45,29 @@ describe('WCAG semantics and interaction regressions', () => {
       expect(screen.getByRole('main').tabIndex).toBe(-1);
     });
   }
+  it('shows latest public videos with accessible watch and creator links on the home page', async () => {
+    api.getLatestPublicVideos.mockResolvedValue({ videos: [{ videoId: 'latest', videoName: 'The newest video', creatorName: 'Example Creator', pageHandle: 'example', datePublished: '2026-12-05T15:00:00Z', thumbnailUrl: 'https://example.com/thumbnail.png' }] });
+    show('/');
+    await screen.findByRole('heading', { name: 'The newest video' });
+    const section = screen.getByRole('region', { name: 'Latest public videos' });
+    expect(within(section).getByRole('link', { name: /The newest video/ }).getAttribute('href')).toBe('/@example/latest');
+    expect(within(section).getByRole('link', { name: /Example Creator/ }).getAttribute('href')).toBe('/@example');
+    await assertAxe();
+  });
+  it('announces the empty home-page feed without showing placeholder videos', async () => {
+    show('/');
+    await screen.findByText('No public videos yet. Check back soon for new videos from our creators.');
+    const section = screen.getByRole('region', { name: 'Latest public videos' });
+    expect(within(section).queryAllByRole('article')).toHaveLength(0);
+  });
+  it('allows retrying a failed home-page feed request', async () => {
+    api.getLatestPublicVideos.mockRejectedValueOnce(new Error('Unavailable')).mockResolvedValueOnce({ videos: [] });
+    show('/');
+    await screen.findByRole('alert');
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await screen.findByText('No public videos yet. Check back soon for new videos from our creators.');
+    expect(api.getLatestPublicVideos).toHaveBeenCalledTimes(2);
+  });
   it('moves focus and updates the title after SPA navigation', async () => {
     show('/');
     await userEvent.click(screen.getByRole('link', { name: 'Login' }));
