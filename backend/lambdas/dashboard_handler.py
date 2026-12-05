@@ -3,7 +3,7 @@ import os
 import re
 import uuid
 from datetime import datetime, timezone
-from urllib.parse import unquote
+from urllib.parse import unquote, urlparse
 
 import boto3
 from botocore.exceptions import ClientError
@@ -100,7 +100,35 @@ def _serialize_video(video_record: dict) -> dict:
         "thumbnailBucketName": thumbnail_bucket_name,
         "thumbnailObjectKey": thumbnail_object_key,
         "thumbnailUrl": thumbnail_url,
+        "captionsVtt": video_record.get("captionsVtt", ""),
+        "captionsLanguage": video_record.get("captionsLanguage", "en"),
+        "transcript": video_record.get("transcript", ""),
+        "audioDescriptionUrl": video_record.get("audioDescriptionUrl", ""),
     }
+
+
+def _validate_accessibility(fields: dict) -> str:
+    for field in ("captionsVtt", "transcript"):
+        # Bound UTF-8 bytes as well as characters to stay below DynamoDB's item limit.
+        if len(fields.get(field, "").encode("utf-8")) > 100000:
+            return "Captions and transcripts must each be 100 KB or less."
+    vtt = fields.get("captionsVtt", "").lstrip("\ufeff")
+    if vtt and (not re.match(r"^WEBVTT(?:[ \t][^\n]*)?\r?\n", vtt)
+                or "-->" not in vtt or re.search(r"<script\b", vtt, re.I)):
+        return "Captions must be a WebVTT document with timed cues."
+    language = fields.get("captionsLanguage", "en")
+    if len(language) > 35 or not re.fullmatch(r"[a-zA-Z]{2,8}(?:-[a-zA-Z0-9]{1,8})*", language):
+        return "Enter a valid caption language code, such as en or es."
+    url = fields.get("audioDescriptionUrl", "")
+    if url:
+        try:
+            parsed = urlparse(url)
+            if (len(url) > 2048 or parsed.scheme != "https" or not parsed.hostname
+                    or parsed.username or parsed.password or re.search(r"\s", url)):
+                return "Use a valid HTTPS URL for the audio-described video."
+        except ValueError:
+            return "Use a valid HTTPS URL for the audio-described video."
+    return ""
 
 
 def _is_presign_request(event: dict) -> bool:
@@ -493,12 +521,27 @@ def lambda_handler(event, context):
                 if not video_name:
                     return _response(400, {"message": "A video name is required."})
 
+                if len(video_name) > 160:
+                    return _response(400, {"message": "Video names must be 160 characters or fewer."})
+                # Missing fields preserve existing metadata when a client only renames a video.
+                accessibility = {}
+                for field in ("captionsVtt", "captionsLanguage", "transcript", "audioDescriptionUrl"):
+                    if field in payload and payload[field] is not None:
+                        if not isinstance(payload[field], str):
+                            return _response(400, {"message": "Accessibility details must be text."})
+                        accessibility[field] = payload[field]
+                validation_error = _validate_accessibility(accessibility)
+                if validation_error:
+                    return _response(400, {"message": validation_error})
+                values = {":videoName": video_name}
+                updates = ["videoName = :videoName"]
+                for field, value in accessibility.items():
+                    values[f":{field}"] = value
+                    updates.append(f"{field} = :{field}")
                 _videos_table.update_item(
                     Key={"videoId": video_id},
-                    UpdateExpression="SET videoName = :videoName",
-                    ExpressionAttributeValues={
-                        ":videoName": video_name,
-                    },
+                    UpdateExpression="SET " + ", ".join(updates),
+                    ExpressionAttributeValues=values,
                 )
 
                 updated_video = _videos_table.get_item(Key={"videoId": video_id}).get("Item", video_record)

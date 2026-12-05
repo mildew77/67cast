@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { Link, NavLink, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router-dom';
+import VideoAccessibilityEditor from './VideoAccessibilityEditor';
+import { AccessibleForm, ErrorMessage, MediaPlayer, Modal, StatusMessage } from './Accessibility';
 import { completeDashboardVideoUpload, completePasswordReset, completeProfileImageUpload, completeThumbnailUpload, deleteVideo, getAuthState, getDashboard, getLoginPage, getPublicCreatorPage, getPublicVideoPage, getRegistrationPage, loginUser, logoutUser, prepareDashboardVideoUpload, prepareProfileImageUpload, prepareThumbnailUpload, registerUser, requestPasswordReset, updateDashboardProfile, updateVideoMetadata, updateVideoPublishStatus, verifyUser } from './api';
 
 function CopyIcon() {
@@ -67,8 +69,9 @@ function SmsIcon() {
 
 function ShareAction({ as: Component = 'button', icon, label, className = 'button button-secondary share-action', children, ...props }) {
   return (
-    <Component className={className} aria-label={label} title={label} data-tooltip={label} {...props}>
+    <Component className={className} aria-label={label} {...props}>
       <span className="share-action-icon" aria-hidden="true">{icon}</span>
+      <span>{label}</span>
     </Component>
   );
 }
@@ -86,6 +89,25 @@ function App() {
   const navigate = useNavigate();
   const [authState, setAuthState] = useState({ isAuthenticated: false, user: null });
   const [authResolved, setAuthResolved] = useState(false);
+  const location = useLocation();
+  const previousPath = useRef(location.pathname);
+  const [logoutError, setLogoutError] = useState('');
+
+  useLayoutEffect(() => {
+    const main = document.getElementById('main-content');
+    const updateTitle = () => {
+      document.title = `${main.querySelector('h1')?.textContent || '67cast'} | 67cast`;
+    };
+    updateTitle();
+    const observer = new MutationObserver(updateTitle);
+    observer.observe(main, { childList: true, subtree: true, characterData: true });
+    if (previousPath.current !== location.pathname) {
+      main.focus();
+      window.scrollTo(0, 0);
+      previousPath.current = location.pathname;
+    }
+    return () => observer.disconnect();
+  }, [location.pathname]);
 
   useEffect(() => {
     getAuthState()
@@ -100,38 +122,42 @@ function App() {
   }, []);
 
   async function handleLogout() {
-    await logoutUser();
-    setAuthState({ isAuthenticated: false, user: null });
-    navigate('/login');
+    try {
+      await logoutUser();
+      setAuthState({ isAuthenticated: false, user: null });
+      navigate('/login');
+    } catch { setLogoutError('Could not log out. Please try again.'); }
   }
 
   return (
     <div className="site-shell">
+      <a className="skip-link" href="#main-content">Skip to main content</a>
       <header className="topbar">
         <Link className="brand-mark" to="/">
           <span className="brand-white">67</span>
           <span className="brand-orange">cast</span>
         </Link>
-        <nav className="topnav">
+        <nav className="topnav" aria-label="Main navigation">
           {authState.isAuthenticated ? (
             <>
-              <Link to="/">Home</Link>
-              <Link to="/dashboard">Dashboard</Link>
+              <NavLink to="/">Home</NavLink>
+              <NavLink to="/dashboard">Dashboard</NavLink>
               <button className="topnav-link topnav-logout" type="button" onClick={handleLogout}>
                 Log out
               </button>
             </>
           ) : (
             <>
-              <Link to="/">Home</Link>
-              <Link to="/signup">Post Your Videos</Link>
-              <Link to="/login">Login</Link>
+              <NavLink to="/">Home</NavLink>
+              <NavLink to="/signup">Post Your Videos</NavLink>
+              <NavLink to="/login">Login</NavLink>
             </>
           )}
         </nav>
       </header>
 
-      <main className="page-frame">
+      <main id="main-content" className="page-frame" tabIndex={-1}>
+        <ErrorMessage>{logoutError}</ErrorMessage>
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/signup" element={<SignupPage onRegistered={() => {}} />} />
@@ -181,12 +207,12 @@ function HomePage() {
         <aside className="video-preview-card">
           <div className="preview-label">Lead unlock preview</div>
           <div className="video-stage">
-            <div className="play-orb">▶</div>
+            <div className="play-orb" aria-hidden="true">▶</div>
             <div className="unlock-overlay">
               <div className="unlock-badge">Video Unlock Overlay</div>
               <h2>Unlock this offer</h2>
               <p>Collect email or phone data before the viewer reaches your CTA.</p>
-              <button className="button button-primary" type="button">Unlock Now</button>
+              <Link className="button button-primary" to="/signup">Try video lead capture</Link>
             </div>
           </div>
           <div className="timeline-shell">
@@ -222,12 +248,20 @@ function HomePage() {
 function PublicCreatorPage() {
   const { pageHandle: rawPageHandle = '' } = useParams();
   const pageHandle = rawPageHandle.startsWith('@') ? rawPageHandle.slice(1) : '';
-  const loadMoreRef = useRef(null);
   const [page, setPage] = useState(null);
   const [error, setError] = useState('');
   const [notFound, setNotFound] = useState(false);
   const [visibleVideoCount, setVisibleVideoCount] = useState(6);
+  const feedRef = useRef(null);
+  const previousVideoCount = useRef(6);
+  useEffect(() => {
+    if (visibleVideoCount > previousVideoCount.current) {
+      feedRef.current?.querySelectorAll('.public-video-link')[previousVideoCount.current]?.focus();
+    }
+    previousVideoCount.current = visibleVideoCount;
+  }, [visibleVideoCount]);
   const [shareVideo, setShareVideo] = useState(null);
+  const [shareError, setShareError] = useState('');
 
   useEffect(() => {
     if (!pageHandle) {
@@ -254,21 +288,6 @@ function PublicCreatorPage() {
       });
   }, [pageHandle]);
 
-  useEffect(() => {
-    if (!page?.videos?.length || visibleVideoCount >= page.videos.length || !loadMoreRef.current) {
-      return undefined;
-    }
-
-    const observer = new IntersectionObserver((entries) => {
-      if (entries.some((entry) => entry.isIntersecting)) {
-        setVisibleVideoCount((current) => Math.min(current + 6, page.videos.length));
-      }
-    }, { rootMargin: '200px 0px' });
-
-    observer.observe(loadMoreRef.current);
-    return () => observer.disconnect();
-  }, [page?.videos, visibleVideoCount]);
-
   function formatDate(value) {
     if (!value) {
       return 'Recently published';
@@ -287,7 +306,7 @@ function PublicCreatorPage() {
       await navigator.clipboard.writeText(buildShareUrl(video));
       setShareVideo((current) => current ? { ...current, copied: true } : current);
     } catch {
-      setError('Could not copy this video link.');
+      setShareError('Could not copy this video link. Select and copy the Video URL above.');
     }
   }
 
@@ -325,14 +344,15 @@ function PublicCreatorPage() {
           <p className="support-copy">
             {page?.description || 'Loading published videos for this creator.'}
           </p>
-          {error ? <p className="validation-summary">{error}</p> : null}
+          <ErrorMessage>{error}</ErrorMessage>
         </div>
       </section>
 
-      <section className="public-video-feed">
+      <section className="public-video-feed" aria-label="Published videos">
         {page?.videos?.length ? (
           <>
-            <div className="public-video-grid">
+            <p role="status" className="support-copy">Showing {Math.min(visibleVideoCount, page.videos.length)} of {page.videos.length} videos.</p>
+            <div className="public-video-grid" ref={feedRef}>
               {page.videos.slice(0, visibleVideoCount).map((video) => (
                 <article className="info-card public-video-card" key={video.videoId}>
                   <Link className="public-video-link" to={`/@${page.pageHandle}/${video.videoId}`}>
@@ -350,22 +370,23 @@ function PublicCreatorPage() {
                   </Link>
                   <div className="public-video-actions">
                     <Link className="button button-primary" to={`/@${page.pageHandle}/${video.videoId}`}>
-                      View Video
+                      View Video<span className="visually-hidden">: {video.videoName}</span>
                     </Link>
                     <button
                       className="button button-secondary"
                       type="button"
-                      onClick={() => setShareVideo({ ...video, copied: false })}
+                      aria-label={`Share: ${video.videoName}`}
+                      onClick={() => { setShareError(''); setShareVideo({ ...video, copied: false }); }}
                     >
-                      Share
+                      Share<span className="visually-hidden">: {video.videoName}</span>
                     </button>
                   </div>
                 </article>
               ))}
             </div>
             {visibleVideoCount < page.videos.length ? (
-              <div className="public-load-more-sentinel" ref={loadMoreRef}>
-                <p className="support-copy">Scroll for more videos.</p>
+              <div className="public-load-more-sentinel" >
+                <button className="button button-secondary" type="button" onClick={() => setVisibleVideoCount((count) => Math.min(count + 6, page.videos.length))}>Load more videos</button>
               </div>
             ) : null}
           </>
@@ -380,15 +401,8 @@ function PublicCreatorPage() {
       </section>
 
       {shareVideo ? (
-        <div className="modal-backdrop" role="presentation" onClick={() => setShareVideo(null)}>
-          <div
-            className="modal-card share-modal-card"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="share-video-title"
-            onClick={(event) => event.stopPropagation()}
-          >
-            <h2 id="share-video-title">Share {shareVideo.videoName}</h2>
+        <Modal className="share-modal-card" labelledBy="share-video-title" onClose={() => setShareVideo(null)}>
+            <h2 id="share-video-title" tabIndex={-1}>Share {shareVideo.videoName}</h2>
             <p className="support-copy">Send this video link however you like.</p>
             <div className="share-link-shell">
               <span className="share-link-label">Video URL</span>
@@ -396,6 +410,8 @@ function PublicCreatorPage() {
                 {buildShareUrl(shareVideo)}
               </a>
             </div>
+            <ErrorMessage>{shareError}</ErrorMessage>
+            <StatusMessage>{shareVideo.copied ? 'Video link copied.' : ''}</StatusMessage>
             <div className="share-grid">
               <ShareAction
                 className="button button-primary share-action"
@@ -446,8 +462,7 @@ function PublicCreatorPage() {
                 Close
               </button>
             </div>
-          </div>
-        </div>
+        </Modal>
       ) : null}
     </>
   );
@@ -456,11 +471,10 @@ function PublicCreatorPage() {
 function PublicVideoPage() {
   const { pageHandle: rawPageHandle = '', videoId = '' } = useParams();
   const pageHandle = rawPageHandle.startsWith('@') ? rawPageHandle.slice(1) : '';
-  const menuRef = useRef(null);
   const [page, setPage] = useState(null);
   const [error, setError] = useState('');
   const [notFound, setNotFound] = useState(false);
-  const [contextMenu, setContextMenu] = useState(null);
+  const [linkCopied, setLinkCopied] = useState(false);
 
   useEffect(() => {
     if (!pageHandle || !videoId) {
@@ -484,40 +498,6 @@ function PublicVideoPage() {
       .catch((err) => setError(err.message));
   }, [pageHandle, videoId]);
 
-  useEffect(() => {
-    if (!contextMenu) {
-      return undefined;
-    }
-
-    function closeMenu() {
-      setContextMenu(null);
-    }
-
-    function handleKeyDown(event) {
-      if (event.key === 'Escape') {
-        closeMenu();
-      }
-    }
-
-    function handlePointerDown(event) {
-      if (menuRef.current && !menuRef.current.contains(event.target)) {
-        closeMenu();
-      }
-    }
-
-    window.addEventListener('keydown', handleKeyDown);
-    window.addEventListener('scroll', closeMenu, true);
-    window.addEventListener('resize', closeMenu);
-    window.addEventListener('pointerdown', handlePointerDown);
-
-    return () => {
-      window.removeEventListener('keydown', handleKeyDown);
-      window.removeEventListener('scroll', closeMenu, true);
-      window.removeEventListener('resize', closeMenu);
-      window.removeEventListener('pointerdown', handlePointerDown);
-    };
-  }, [contextMenu]);
-
   function formatDate(value) {
     if (!value) {
       return 'Recently published';
@@ -526,21 +506,10 @@ function PublicVideoPage() {
     return new Date(value).toLocaleDateString();
   }
 
-  function openContextMenu(event) {
-    event.preventDefault();
-
-    const menuWidth = 240;
-    const menuHeight = 164;
-    const left = Math.min(event.clientX, window.innerWidth - menuWidth - 16);
-    const top = Math.min(event.clientY, window.innerHeight - menuHeight - 16);
-
-    setContextMenu({ left: Math.max(16, left), top: Math.max(16, top) });
-  }
-
   async function copyVideoLink() {
     try {
       await navigator.clipboard.writeText(window.location.href);
-      setContextMenu(null);
+      setLinkCopied(true);
     } catch {
       setError('Could not copy this video link.');
     }
@@ -572,50 +541,13 @@ function PublicVideoPage() {
         <p className="support-copy">
           {page?.description || 'Loading this published video.'}
         </p>
-        {error ? <p className="validation-summary">{error}</p> : null}
+        <ErrorMessage>{error}</ErrorMessage>
       </section>
 
-      <section className="public-video-feed">
+      <section className="public-video-feed" aria-label="Published videos">
         <article className="info-card public-video-detail-card">
           {page?.playbackUrl ? (
-            <div className="public-video-player-shell" onContextMenu={openContextMenu}>
-              <video
-                className="video-frame public-video-player"
-                controls
-                controlsList="nodownload"
-                disablePictureInPicture
-                preload="metadata"
-              >
-                <source src={page.playbackUrl} type="video/mp4" />
-              </video>
-              {contextMenu ? (
-                <div
-                  ref={menuRef}
-                  className="public-video-context-menu"
-                  style={{ top: `${contextMenu.top}px`, left: `${contextMenu.left}px` }}
-                  role="menu"
-                >
-                  <button className="public-video-context-action" type="button" onClick={copyVideoLink}>
-                    Copy video link
-                  </button>
-                  <Link
-                    className="public-video-context-action"
-                    to={`/@${page?.pageHandle || pageHandle}`}
-                    onClick={() => setContextMenu(null)}
-                    role="menuitem"
-                  >
-                    More from @{page?.pageHandle || pageHandle}
-                  </Link>
-                  <button
-                    className="public-video-context-action"
-                    type="button"
-                    onClick={() => setContextMenu(null)}
-                  >
-                    67cast player menu
-                  </button>
-                </div>
-              ) : null}
-            </div>
+            <MediaPlayer src={page.playbackUrl} video={page.video} className="video-frame public-video-player" />
           ) : (
             <div className="video-frame public-video-player public-video-player-loading">Loading video...</div>
           )}
@@ -623,7 +555,9 @@ function PublicVideoPage() {
           <div className="public-video-detail-copy">
             <p><strong>Creator:</strong> {page?.creatorName || '67cast Creator'}</p>
             <p><strong>Published:</strong> {formatDate(page?.video?.datePublished || page?.video?.dateUploaded)}</p>
+            <StatusMessage>{linkCopied ? 'Video link copied.' : ''}</StatusMessage>
             <div className="hero-actions">
+              <button className="button button-secondary" type="button" onClick={copyVideoLink}>Copy video link</button>
               <Link className="button button-secondary" to={`/@${page?.pageHandle || pageHandle}`}>
                 More from @{page?.pageHandle || pageHandle}
               </Link>
@@ -691,14 +625,15 @@ function SignupPage() {
   return (
     <ContentPage
       eyebrow="Creator registration"
-      title={page?.title || 'Loading seminar registration'}
-      description={page?.description || 'Pulling seminar registration details from the backend.'}
+      title={page?.title || 'Video creator signup'}
+      description={page?.description || 'Create an account to post your videos.'}
       error={error}
     >
-      <form className="stack-form" onSubmit={handleSubmit}>
+      <AccessibleForm className="stack-form" onSubmit={handleSubmit}>
+        <p className="support-copy compact-copy">All fields are required.</p>
         {page?.verificationMessage ? <p className="support-copy compact-copy">{page.verificationMessage}</p> : null}
         <label htmlFor="name">Name</label>
-        <input id="name" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required />
+        <input autoComplete="name" id="name" value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} required />
 
         <label htmlFor="emailAddress">Email</label>
         <input
@@ -712,7 +647,7 @@ function SignupPage() {
 
         <label htmlFor="phoneNumber">Phone Number</label>
         <input
-          id="phoneNumber"
+          id="phoneNumber" type="tel" autoComplete="tel"
           value={form.phoneNumber}
           onChange={(event) => setForm({ ...form, phoneNumber: event.target.value })}
           required
@@ -721,7 +656,7 @@ function SignupPage() {
         <label htmlFor="password">Password</label>
         <div className="password-field">
           <input
-            id="password"
+            id="password" aria-describedby={error ? "password-hint form-error" : "password-hint"} aria-invalid={error.startsWith("Password must") || undefined}
             type={showPassword ? 'text' : 'password'}
             autoComplete="new-password"
             value={form.password}
@@ -731,20 +666,20 @@ function SignupPage() {
           <button
             className="toggle-password"
             type="button"
-            onClick={() => setShowPassword((current) => !current)}
+            aria-pressed={showPassword} aria-label={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword((current) => !current)}
           >
             {showPassword ? 'Hide' : 'Show'}
           </button>
         </div>
 
-        <p className="support-copy compact-copy">
+        <p id="password-hint" className="support-copy compact-copy">
           Use at least one letter, one number, and one special character.
         </p>
 
         <label htmlFor="confirmPassword">Confirm Password</label>
         <div className="password-field">
           <input
-            id="confirmPassword"
+            id="confirmPassword" aria-describedby={error ? "form-error" : undefined} aria-invalid={error.startsWith("Password and") || undefined}
             type={showConfirmPassword ? 'text' : 'password'}
             autoComplete="new-password"
             value={form.confirmPassword}
@@ -754,7 +689,7 @@ function SignupPage() {
           <button
             className="toggle-password"
             type="button"
-            onClick={() => setShowConfirmPassword((current) => !current)}
+            aria-pressed={showConfirmPassword} aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'} onClick={() => setShowConfirmPassword((current) => !current)}
           >
             {showConfirmPassword ? 'Hide' : 'Show'}
           </button>
@@ -763,9 +698,9 @@ function SignupPage() {
         <button className="button button-primary" type="submit">
           Create account
         </button>
-        {success ? <p className="flash-banner">{success}</p> : null}
-        {verificationNotice ? <p className="flash-banner">{verificationNotice}</p> : null}
-      </form>
+        <StatusMessage>{success}</StatusMessage>
+        <StatusMessage>{verificationNotice}</StatusMessage>
+      </AccessibleForm>
     </ContentPage>
   );
 }
@@ -798,19 +733,21 @@ function VerifyPage() {
       description={`We sent a six-digit code to your ${location.state?.verificationChannel || 'email'} ${location.state?.maskedDestination || ''}.`}
       error={error}
     >
-      <form className="stack-form" onSubmit={handleSubmit}>
+      <AccessibleForm className="stack-form" onSubmit={handleSubmit}>
+        <p className="support-copy compact-copy">All fields are required.</p>
         <label htmlFor="verifyEmail">Email</label>
         <input
-          id="verifyEmail"
+          id="verifyEmail" autoComplete="email"
           type="email"
           value={form.emailAddress}
           onChange={(event) => setForm({ ...form, emailAddress: event.target.value })}
           required
         />
 
+        <p id="verification-code-hint" className="support-copy">Enter the six digits from your verification message.</p>
         <label htmlFor="verificationCode">Verification Code</label>
         <input
-          id="verificationCode"
+          id="verificationCode" autoComplete="one-time-code" aria-describedby="verification-code-hint"
           value={form.verificationCode}
           onChange={(event) => setForm({ ...form, verificationCode: event.target.value })}
           inputMode="numeric"
@@ -822,7 +759,7 @@ function VerifyPage() {
         <button className="button button-primary" type="submit">
           Verify account
         </button>
-      </form>
+      </AccessibleForm>
     </ContentPage>
   );
 }
@@ -883,11 +820,11 @@ function LoginPage({ onLoggedIn }) {
     <>
       <ContentPage
         eyebrow="Creator access"
-        title={page?.title || 'Loading login'}
+        title={page?.title || 'Member login'}
         description={page?.description || 'Pulling login page details from the backend.'}
         error={error}
       >
-        <form className="stack-form" onSubmit={handleSubmit} autoComplete="on" method="post" action="/login">
+        <AccessibleForm className="stack-form" onSubmit={handleSubmit} autoComplete="on" method="post" action="/login">
           <label htmlFor="loginEmail">Email</label>
           <input
             id="loginEmail"
@@ -929,15 +866,14 @@ function LoginPage({ onLoggedIn }) {
               Reset password
             </button>
           </div>
-        </form>
+        </AccessibleForm>
       </ContentPage>
 
       {showResetModal ? (
-        <div className="modal-backdrop" role="presentation">
-          <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="reset-password-title">
-            <h2 id="reset-password-title">Reset password</h2>
+        <Modal labelledBy="reset-password-title" onClose={() => setShowResetModal(false)}>
+            <h2 id="reset-password-title" tabIndex={-1}>Reset password</h2>
             <p className="support-copy">Enter your email address and we will send you a secure reset link.</p>
-            <form className="stack-form" onSubmit={handleResetRequest}>
+            <AccessibleForm className="stack-form" onSubmit={handleResetRequest}>
               <label htmlFor="resetEmail">Email Address</label>
               <input
                 id="resetEmail"
@@ -948,9 +884,8 @@ function LoginPage({ onLoggedIn }) {
                 required
               />
 
-              {isSubmittingReset ? <p className="support-copy">Sending reset email...</p> : null}
-              {resetMessage ? <p className="flash-banner">{resetMessage}</p> : null}
-              {resetError ? <p className="validation-summary">{resetError}</p> : null}
+              <StatusMessage>{isSubmittingReset ? 'Sending reset email...' : resetMessage}</StatusMessage>
+              <ErrorMessage>{resetError}</ErrorMessage>
 
               <div className="form-actions">
                 <button
@@ -969,9 +904,8 @@ function LoginPage({ onLoggedIn }) {
                   Cancel
                 </button>
               </div>
-            </form>
-          </div>
-        </div>
+            </AccessibleForm>
+        </Modal>
       ) : null}
     </>
   );
@@ -1041,7 +975,8 @@ function ResetPasswordPage({ onLoggedIn }) {
       description="Choose a new password to regain access to your 67cast account."
       error={error}
     >
-      <form className="stack-form" onSubmit={handleSubmit}>
+      <AccessibleForm className="stack-form" onSubmit={handleSubmit}>
+        <p className="support-copy compact-copy">All fields are required.</p>
         <label htmlFor="resetEmailAddress">Email</label>
         <input
           id="resetEmailAddress"
@@ -1060,17 +995,18 @@ function ResetPasswordPage({ onLoggedIn }) {
           required
         />
 
+        <p id="password-hint" className="support-copy">Use at least one letter, one number, and one special character.</p>
         <label htmlFor="resetPassword">New Password</label>
         <div className="password-field">
           <input
-            id="resetPassword"
+            id="resetPassword" aria-describedby={error ? "password-hint form-error" : "password-hint"} aria-invalid={error.startsWith("Password must") || undefined}
             type={showPassword ? 'text' : 'password'}
             autoComplete="new-password"
             value={form.password}
             onChange={(event) => setForm({ ...form, password: event.target.value })}
             required
           />
-          <button className="toggle-password" type="button" onClick={() => setShowPassword((current) => !current)}>
+          <button className="toggle-password" type="button" aria-pressed={showPassword} aria-label={showPassword ? 'Hide password' : 'Show password'} onClick={() => setShowPassword((current) => !current)}>
             {showPassword ? 'Hide' : 'Show'}
           </button>
         </div>
@@ -1078,14 +1014,14 @@ function ResetPasswordPage({ onLoggedIn }) {
         <label htmlFor="resetConfirmPassword">Confirm Password</label>
         <div className="password-field">
           <input
-            id="resetConfirmPassword"
+            id="resetConfirmPassword" aria-describedby={error ? "form-error" : undefined} aria-invalid={error.startsWith("Password and") || undefined}
             type={showConfirmPassword ? 'text' : 'password'}
             autoComplete="new-password"
             value={form.confirmPassword}
             onChange={(event) => setForm({ ...form, confirmPassword: event.target.value })}
             required
           />
-          <button className="toggle-password" type="button" onClick={() => setShowConfirmPassword((current) => !current)}>
+          <button className="toggle-password" type="button" aria-pressed={showConfirmPassword} aria-label={showConfirmPassword ? 'Hide confirm password' : 'Show confirm password'} onClick={() => setShowConfirmPassword((current) => !current)}>
             {showConfirmPassword ? 'Hide' : 'Show'}
           </button>
         </div>
@@ -1095,8 +1031,8 @@ function ResetPasswordPage({ onLoggedIn }) {
             {isSubmitting ? 'Updating...' : 'Update password'}
           </button>
         </div>
-        {success ? <p className="flash-banner">{success}</p> : null}
-      </form>
+        <StatusMessage>{success}</StatusMessage>
+      </AccessibleForm>
     </ContentPage>
   );
 }
@@ -1134,6 +1070,13 @@ function DashboardPage({ authState }) {
   const [thumbnailUploadVideoId, setThumbnailUploadVideoId] = useState('');
   const [editingVideoId, setEditingVideoId] = useState('');
   const [editingVideoName, setEditingVideoName] = useState('');
+  const nameEditReturnId = useRef('');
+  useEffect(() => {
+    if (!editingVideoId && nameEditReturnId.current) {
+      document.getElementById(nameEditReturnId.current)?.focus();
+      nameEditReturnId.current = '';
+    }
+  }, [editingVideoId]);
   const [profileForm, setProfileForm] = useState({
     name: '',
     phoneNumber: '',
@@ -1272,6 +1215,19 @@ function DashboardPage({ authState }) {
         offsetY: clamped.offsetY
       };
     });
+  }
+
+  function cancelProfileCrop() {
+    if (profileCropState?.sourceUrl.startsWith('blob:')) URL.revokeObjectURL(profileCropState.sourceUrl);
+    setProfileCropState(null);
+    if (profileImageInputRef.current) profileImageInputRef.current.value = '';
+  }
+
+  function moveProfileCrop(dx, dy) {
+    setProfileCropState((current) => current ? { ...current,
+      ...clampProfileCropOffsets(current.offsetX + dx, current.offsetY + dy,
+        current.baseScale * current.zoom, current.naturalWidth, current.naturalHeight)
+    } : current);
   }
 
   function handleProfileCropPointerDown(event) {
@@ -1483,8 +1439,8 @@ function DashboardPage({ authState }) {
         }
 
         const scale = current.baseScale * current.zoom;
-        const unclampedOffsetX = dragState.offsetX + (event.clientX - dragState.pointerX);
-        const unclampedOffsetY = dragState.offsetY + (event.clientY - dragState.pointerY);
+        const unclampedOffsetX = dragState.offsetX + ((event.clientX - dragState.pointerX) * 280 / (profileCropStageRef.current?.clientWidth || 280));
+        const unclampedOffsetY = dragState.offsetY + ((event.clientY - dragState.pointerY) * 280 / (profileCropStageRef.current?.clientWidth || 280));
         const clamped = clampProfileCropOffsets(unclampedOffsetX, unclampedOffsetY, scale, current.naturalWidth, current.naturalHeight);
 
         return {
@@ -1801,7 +1757,7 @@ function DashboardPage({ authState }) {
         <p className="support-copy">
           {page?.description || 'Pulling seminar details, presenter information, and video access from the backend.'}
         </p>
-        {error ? <p className="validation-summary">{error}</p> : null}
+        <ErrorMessage>{error}</ErrorMessage>
       </section>
 
       <section className="info-grid">
@@ -1812,6 +1768,7 @@ function DashboardPage({ authState }) {
           <div className="profile-image-layout">
             <button
               className="profile-image-preview-shell"
+              aria-label="Change your profile image"
               type="button"
               onClick={() => profileImageInputRef.current?.click()}
             >
@@ -1832,26 +1789,27 @@ function DashboardPage({ authState }) {
               <p className="support-copy compact-copy">
                 Click the image to update your public profile picture.
               </p>
-              {profileImageError ? <p className="validation-summary">{profileImageError}</p> : null}
-              {profileImageSuccess ? <p className="flash-banner">{profileImageSuccess}</p> : null}
+              <ErrorMessage>{profileImageError}</ErrorMessage>
+              <StatusMessage>{profileImageSuccess}</StatusMessage>
             </div>
           </div>
 
           <input
             ref={profileImageInputRef}
+            aria-label="Choose a profile image"
             type="file"
             accept="image/png,image/jpeg,.jpg,.jpeg"
-            className="visually-hidden"
+            hidden
             onChange={(event) => {
               const file = event.target.files?.[0];
               handleProfileImageFileSelection(file);
             }}
           />
 
-          <form className="stack-form profile-handle-form" onSubmit={handleProfileSave}>
+          <AccessibleForm className="stack-form profile-handle-form" onSubmit={handleProfileSave}>
             <label htmlFor="profileName">Name</label>
             <input
-              id="profileName"
+              id="profileName" autoComplete="name"
               value={profileForm.name}
               onChange={(event) => setProfileForm({ ...profileForm, name: event.target.value })}
               required
@@ -1859,7 +1817,7 @@ function DashboardPage({ authState }) {
 
             <label htmlFor="profilePhone">Phone</label>
             <input
-              id="profilePhone"
+              id="profilePhone" type="tel" autoComplete="tel"
               value={profileForm.phoneNumber}
               onChange={(event) => setProfileForm({ ...profileForm, phoneNumber: event.target.value })}
               onBlur={(event) =>
@@ -1873,7 +1831,7 @@ function DashboardPage({ authState }) {
 
             <label htmlFor="profilePageHandle">Page Handle</label>
             <input
-              id="profilePageHandle"
+              id="profilePageHandle" aria-describedby="page-handle-hint"
               value={profileForm.pageHandle}
               onChange={(event) =>
                 setProfileForm({
@@ -1883,13 +1841,13 @@ function DashboardPage({ authState }) {
               }
               placeholder="your-handle"
             />
-            <p className="support-copy compact-copy">
+            <p id="page-handle-hint" className="support-copy compact-copy">
               Required before publishing videos. Use lowercase letters, numbers, hyphens, or underscores.
             </p>
 
             <label htmlFor="profileMarketingEmail">Marketing Email</label>
             <input
-              id="profileMarketingEmail"
+              id="profileMarketingEmail" autoComplete="email"
               type="email"
               value={profileForm.marketingEmailAddress}
               onChange={(event) => setProfileForm({ ...profileForm, marketingEmailAddress: event.target.value })}
@@ -1898,7 +1856,7 @@ function DashboardPage({ authState }) {
 
             <label htmlFor="profileMarketingPhone">Marketing Phone</label>
             <input
-              id="profileMarketingPhone"
+              id="profileMarketingPhone" type="tel" autoComplete="tel"
               value={profileForm.marketingPhoneNumber}
               onChange={(event) => setProfileForm({ ...profileForm, marketingPhoneNumber: event.target.value })}
               onBlur={(event) =>
@@ -1915,9 +1873,9 @@ function DashboardPage({ authState }) {
                 {isSavingProfile ? 'Saving...' : 'Save Profile'}
               </button>
             </div>
-            {profileError ? <p className="validation-summary">{profileError}</p> : null}
-            {profileSuccess ? <p className="flash-banner">{profileSuccess}</p> : null}
-          </form>
+            <ErrorMessage>{profileError}</ErrorMessage>
+            <StatusMessage>{profileSuccess}</StatusMessage>
+          </AccessibleForm>
         </article>
 
         <article className={`info-card upload-card ${isDragActive ? 'upload-card-active' : ''}`}>
@@ -1953,22 +1911,16 @@ function DashboardPage({ authState }) {
             <>
               <input
                 ref={fileInputRef}
-                className="visually-hidden"
+                aria-label="Choose a video file"
+                hidden
                 type="file"
                 accept="video/*"
                 onChange={(event) => handleVideoFileSelection(event.target.files?.[0] || null)}
               />
               <div
                 className="upload-dropzone"
-                role="button"
-                tabIndex={0}
-                onClick={() => fileInputRef.current?.click()}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    fileInputRef.current?.click();
-                  }
-                }}
+                role="group"
+                aria-label="Video upload"
                 onDragOver={(event) => {
                   event.preventDefault();
                   setIsDragActive(true);
@@ -1988,7 +1940,7 @@ function DashboardPage({ authState }) {
                 </p>
                 <label htmlFor="videoName">Name</label>
                 <input
-                  id="videoName"
+                  id="videoName" maxLength={160}
                   value={videoName}
                   onChange={(event) => setVideoName(event.target.value)}
                   onClick={(event) => event.stopPropagation()}
@@ -2035,8 +1987,8 @@ function DashboardPage({ authState }) {
               </div>
             </>
           )}
-          {videoUploadError ? <p className="validation-summary">{videoUploadError}</p> : null}
-          {videoUploadSuccess ? <p className="flash-banner">{videoUploadSuccess}</p> : null}
+          <ErrorMessage>{videoUploadError}</ErrorMessage>
+          <StatusMessage>{videoUploadSuccess}</StatusMessage>
         </article>
 
         <article className="info-card">
@@ -2044,9 +1996,7 @@ function DashboardPage({ authState }) {
           <p>{page?.video?.description || 'Your seminar video will appear here when the S3 URL is returned.'}</p>
           {page?.video?.downloadUrl ? (
             <>
-              <video className="video-frame" controls preload="metadata">
-                <source src={page.video.downloadUrl} type="video/mp4" />
-              </video>
+              <MediaPlayer src={page.video.downloadUrl} video={page.video} label={page.video.title} />
               <a className="button button-secondary" href={page.video.downloadUrl}>
                 Download from S3
               </a>
@@ -2072,13 +2022,14 @@ function DashboardPage({ authState }) {
           {!(page?.userInformation?.pageHandle || '').trim() ? (
             <p className="validation-summary">Create your page handle in the profile image section before publishing any video.</p>
           ) : null}
-          {videoActionError ? <p className="validation-summary">{videoActionError}</p> : null}
-          {videoActionSuccess ? <p className="flash-banner">{videoActionSuccess}</p> : null}
+          <ErrorMessage>{videoActionError}</ErrorMessage>
+          <StatusMessage>{videoActionSuccess}</StatusMessage>
           {page?.uploadedVideos?.length ? (
             <div className="video-list">
               <input
                 ref={thumbnailInputRef}
-                className="visually-hidden"
+                aria-label="Choose a thumbnail image"
+                hidden
                 type="file"
                 accept="image/png,image/jpeg,.jpg,.jpeg"
                 onChange={(event) => {
@@ -2096,7 +2047,8 @@ function DashboardPage({ authState }) {
                 }}
               />
               {page.uploadedVideos.map((video) => (
-                <div className="video-list-item" key={video.videoId}>
+                <div className="video-list-entry" key={video.videoId} role="group" aria-label={`Manage ${video.videoName}`}>
+                <div className="video-list-item">
                   <div
                     className="video-list-thumbnail video-list-thumbnail-clickable"
                     role="button"
@@ -2127,6 +2079,7 @@ function DashboardPage({ authState }) {
                     {editingVideoId === video.videoId ? (
                       <div className="video-name-edit">
                         <input
+                          aria-label={`Video name for ${video.videoName}`} autoFocus
                           value={editingVideoName}
                           onChange={(event) => setEditingVideoName(event.target.value)}
                         />
@@ -2160,7 +2113,9 @@ function DashboardPage({ authState }) {
                           <button
                             className="button button-secondary"
                             type="button"
+                            id={`edit-video-${video.videoId}`}
                             onClick={() => {
+                              nameEditReturnId.current = `edit-video-${video.videoId}`;
                               setEditingVideoId(video.videoId);
                               setEditingVideoName(video.videoName);
                             }}
@@ -2197,6 +2152,10 @@ function DashboardPage({ authState }) {
                     </button>
                   </div>
                 </div>
+                <VideoAccessibilityEditor video={video} onSaved={(updated) => setPage((current) => ({ ...current,
+                  uploadedVideos: current.uploadedVideos.map((item) => item.videoId === updated.videoId ? updated : item)
+                }))} />
+                </div>
               ))}
             </div>
           ) : (
@@ -2206,9 +2165,8 @@ function DashboardPage({ authState }) {
       </section>
 
       {profileCropState ? (
-        <div className="modal-backdrop" role="presentation">
-          <div className="modal-card profile-crop-modal" role="dialog" aria-modal="true" aria-labelledby="profile-crop-title">
-            <h2 id="profile-crop-title">Crop your profile image</h2>
+        <Modal className="profile-crop-modal" labelledBy="profile-crop-title" onClose={cancelProfileCrop}>
+            <h2 id="profile-crop-title" tabIndex={-1}>Crop your profile image</h2>
             <p className="support-copy">Position the image inside the circle to preview how it will appear on your public page.</p>
             <div
               ref={profileCropStageRef}
@@ -2221,13 +2179,20 @@ function DashboardPage({ authState }) {
                 className="profile-crop-image"
                 draggable="false"
                 style={{
-                  width: `${profileCropState.naturalWidth * profileCropState.baseScale * profileCropState.zoom}px`,
-                  height: `${profileCropState.naturalHeight * profileCropState.baseScale * profileCropState.zoom}px`,
-                  transform: `translate(${profileCropState.offsetX}px, ${profileCropState.offsetY}px)`
+                  width: `${profileCropState.naturalWidth * profileCropState.baseScale * profileCropState.zoom / 280 * 100}%`,
+                  height: `${profileCropState.naturalHeight * profileCropState.baseScale * profileCropState.zoom / 280 * 100}%`,
+                  transform: `translate(${profileCropState.offsetX / (profileCropState.naturalWidth * profileCropState.baseScale * profileCropState.zoom) * 100}%, ${profileCropState.offsetY / (profileCropState.naturalHeight * profileCropState.baseScale * profileCropState.zoom) * 100}%)`
                 }}
               />
               <div className="profile-crop-overlay" aria-hidden="true" />
             </div>
+            <fieldset className="crop-position-controls">
+              <legend>Move image without dragging</legend>
+              <button className="button button-secondary" type="button" onClick={() => moveProfileCrop(-10, 0)}>Move left</button>
+              <button className="button button-secondary" type="button" onClick={() => moveProfileCrop(10, 0)}>Move right</button>
+              <button className="button button-secondary" type="button" onClick={() => moveProfileCrop(0, -10)}>Move up</button>
+              <button className="button button-secondary" type="button" onClick={() => moveProfileCrop(0, 10)}>Move down</button>
+            </fieldset>
             <label className="profile-crop-zoom-label" htmlFor="profileCropZoom">Zoom</label>
             <input
               id="profileCropZoom"
@@ -2238,6 +2203,7 @@ function DashboardPage({ authState }) {
               value={profileCropState.zoom}
               onChange={(event) => updateProfileCropZoom(Number(event.target.value))}
             />
+            <ErrorMessage>{profileImageError}</ErrorMessage>
             <div className="form-actions">
               <button
                 className="button button-primary"
@@ -2249,27 +2215,17 @@ function DashboardPage({ authState }) {
               <button
                 className="button button-secondary"
                 type="button"
-                onClick={() => {
-                  if (profileCropState.sourceUrl.startsWith('blob:')) {
-                    URL.revokeObjectURL(profileCropState.sourceUrl);
-                  }
-                  setProfileCropState(null);
-                  if (profileImageInputRef.current) {
-                    profileImageInputRef.current.value = '';
-                  }
-                }}
+                onClick={cancelProfileCrop}
               >
                 Cancel
               </button>
             </div>
-          </div>
-        </div>
+        </Modal>
       ) : null}
 
       {videoModalState ? (
-        <div className="modal-backdrop" role="presentation">
-          <div className="modal-card" role="dialog" aria-modal="true" aria-labelledby="video-action-title">
-            <h2 id="video-action-title">{videoModalState.title}</h2>
+        <Modal labelledBy="video-action-title" onClose={() => setVideoModalState(null)}>
+            <h2 id="video-action-title" tabIndex={-1}>{videoModalState.title}</h2>
             <p className="support-copy">{videoModalState.description}</p>
             <div className="form-actions">
               <button
@@ -2283,14 +2239,14 @@ function DashboardPage({ authState }) {
               <button
                 className="button button-secondary"
                 type="button"
+                data-initial-focus
                 onClick={() => setVideoModalState(null)}
                 disabled={activeVideoId === videoModalState.video.videoId}
               >
                 Cancel
               </button>
             </div>
-          </div>
-        </div>
+        </Modal>
       ) : null}
     </>
   );
@@ -2323,7 +2279,8 @@ function ProtectedRoute({ children, isAuthenticated, isReady }) {
   if (!isReady) {
     return (
       <section className="form-card">
-        <p className="support-copy">Checking your login status.</p>
+        <h1>Checking your login status</h1>
+        <StatusMessage>Please wait.</StatusMessage>
       </section>
     );
   }
@@ -2342,7 +2299,7 @@ function ContentPage({ eyebrow, title, description, error, children }) {
         <div className="eyebrow">{eyebrow}</div>
         <h1>{title}</h1>
         <p className="support-copy">{description}</p>
-        {error ? <p className="validation-summary">{error}</p> : null}
+        <ErrorMessage id="form-error">{error}</ErrorMessage>
       </section>
       <section className="form-card">{children}</section>
     </>

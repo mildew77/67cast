@@ -300,6 +300,10 @@ public sealed class DashboardVideoUploadPreparationResult
 public sealed class UploadedVideoViewModel
 {
     public string VideoId { get; init; } = string.Empty;
+    public string CaptionsVtt { get; init; } = string.Empty;
+    public string CaptionsLanguage { get; init; } = "en";
+    public string Transcript { get; init; } = string.Empty;
+    public string AudioDescriptionUrl { get; init; } = string.Empty;
     public string VideoName { get; init; } = string.Empty;
     public string FileName { get; init; } = string.Empty;
     public string EmailAddress { get; init; } = string.Empty;
@@ -339,6 +343,17 @@ public sealed class VideoMetadataUpdateInputModel
     [StringLength(160)]
     [Display(Name = "Video Name")]
     public string VideoName { get; init; } = string.Empty;
+    [StringLength(100000)]
+    public string? CaptionsVtt { get; init; }
+    [StringLength(35)]
+    [RegularExpression(@"[a-zA-Z]{2,8}(-[a-zA-Z0-9]{1,8})*")]
+    public string? CaptionsLanguage { get; init; }
+    [StringLength(100000)]
+    public string? Transcript { get; init; }
+    [StringLength(2048)]
+    [RegularExpression(@"https://[^\s]+", ErrorMessage = "Use an HTTPS URL for the audio-described video.")]
+    public string? AudioDescriptionUrl { get; init; }
+
 }
 
 public sealed class VideoMetadataUpdateResult

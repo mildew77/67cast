@@ -397,6 +397,10 @@ public sealed class SeminarBackendGateway : ISeminarBackendGateway
                 {
                     VideoId = videoId,
                     VideoName = input.VideoName,
+                    CaptionsVtt = input.CaptionsVtt ?? string.Empty,
+                    CaptionsLanguage = input.CaptionsLanguage ?? "en",
+                    Transcript = input.Transcript ?? string.Empty,
+                    AudioDescriptionUrl = input.AudioDescriptionUrl ?? string.Empty,
                     FileName = "uploaded-video.mp4",
                     EmailAddress = emailAddress,
                     DateUploaded = DateTimeOffset.UtcNow.ToString("O"),
@@ -419,6 +423,10 @@ public sealed class SeminarBackendGateway : ISeminarBackendGateway
             {
                 VideoId = videoId,
                 VideoName = input.VideoName,
+                    CaptionsVtt = input.CaptionsVtt ?? string.Empty,
+                    CaptionsLanguage = input.CaptionsLanguage ?? "en",
+                    Transcript = input.Transcript ?? string.Empty,
+                    AudioDescriptionUrl = input.AudioDescriptionUrl ?? string.Empty,
                 FileName = "uploaded-video.mp4",
                 EmailAddress = emailAddress,
                 DateUploaded = DateTimeOffset.UtcNow.ToString("O"),

@@ -7,7 +7,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       '/api': {
-        target: 'https://localhost:7194',
+        target: process.env.DEV_API_TARGET || 'https://localhost:7194',
         changeOrigin: true,
         secure: false
       }

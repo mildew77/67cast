@@ -3,6 +3,8 @@
 !/.gitignore
 !/README.md
 !/SECURITY.md
+!/ACCESSIBILITY.md
+!/.nvmrc
 !/Seminar.slnx
 !/deploy-production.sh
 !/start-dev.sh

@@ -4,7 +4,7 @@ Video creator and lead capture platform with a React frontend, ASP.NET Core API,
 
 ## Local development
 
-Requires Node.js, npm, and the .NET 10 SDK.
+Requires Node.js 24, npm, and the .NET 10 SDK. See [Accessibility](ACCESSIBILITY.md) for the WCAG target, content requirements, and verification steps.
 
 ```sh
 cd frontend
